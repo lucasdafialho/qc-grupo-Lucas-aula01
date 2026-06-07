@@ -1,0 +1,106 @@
+==========================================================================
+ TUTORIAL N3 - COMO RODAR NO AZURE CLOUD SHELL (Aula 1 - Cloud & IaC)
+ Politica "no install": tudo roda no Cloud Shell (terraform, az e bicep
+ ja vem instalados). Nao precisa instalar nada localmente.
+==========================================================================
+
+--------------------------------------------------------------------------
+ PASSO 0 - ABRIR O CLOUD SHELL E PEGAR OS ARQUIVOS
+--------------------------------------------------------------------------
+# Abra https://shell.azure.com (ou o icone >_ no portal) em modo Bash.
+
+# Clonar o repo privado do grupo e entrar na pasta da entrega:
+git clone <URL-DO-REPO-DO-GRUPO>
+cd <pasta-do-repo>/qc-grupo-NN-aula01
+
+# (opcional) abrir o editor pra conferir os arquivos:
+code .
+
+# Garantir que existe uma chave SSH (o codigo usa ~/.ssh/id_rsa.pub):
+ls ~/.ssh/id_rsa.pub || ssh-keygen -t rsa -b 4096 -f ~/.ssh/id_rsa -N ""
+
+==========================================================================
+ PARTE A - TERRAFORM (Exercicio 3.1)
+==========================================================================
+cd terraform
+
+# 1) Descobrir o IP publico e injetar na variavel meu_ip (sem hardcode):
+export TF_VAR_meu_ip="$(curl -s ifconfig.me)"
+echo "Meu IP autorizado no SSH: $TF_VAR_meu_ip"
+
+# 2) Inicializar o diretorio (baixa o provider azurerm):
+terraform init
+
+# 3) (boas praticas) formatar e validar a sintaxe:
+terraform fmt
+terraform validate
+
+# 4) Revisar o plano. CONFERIR no output:
+#      - azurerm_subnet.app  ............ 1 to add
+#      - azurerm_network_security_group . 1 to change (in-place, regra SSH)
+#      - Plan: ... 0 to destroy  <-- a VM NAO e recriada
+terraform plan
+
+# 5) Aplicar:
+terraform apply -auto-approve
+
+# 6) Ver o IP publico da VM (output do item 3):
+terraform output public_ip_address
+
+# 7) Conectar (so funciona a partir do IP autorizado no passo 1):
+$(terraform output -raw ssh_command)
+
+# 8) Destruir tudo ao final (evita custo):
+terraform destroy -auto-approve
+
+cd ..
+
+==========================================================================
+ PARTE B - BICEP (Exercicio 3.2)
+==========================================================================
+cd bicep
+
+# 1) Criar o Resource Group (Bicep em escopo de grupo exige RG existente):
+az group create --name rg-bicep-aula01 --location eastus2
+
+# 2) Fazer o deploy passando a chave SSH e o IP autorizado:
+az deployment group create \
+  --resource-group rg-bicep-aula01 \
+  --template-file main.bicep \
+  --parameters adminPublicKey="$(cat ~/.ssh/id_rsa.pub)" meuIp="$(curl -s ifconfig.me)"
+
+# 3) (opcional) Ver o que mudaria antes de aplicar, sem aplicar:
+#   az deployment group what-if -g rg-bicep-aula01 --template-file main.bicep \
+#     --parameters adminPublicKey="$(cat ~/.ssh/id_rsa.pub)" meuIp="$(curl -s ifconfig.me)"
+
+# 4) Limpeza ao final:
+az group delete --name rg-bicep-aula01 --yes --no-wait
+
+cd ..
+
+==========================================================================
+ CONTAGEM DE LINHAS (para a resposta do 3.2)
+==========================================================================
+# OBS: o template.json citado no enunciado NAO existe no repo do professor.
+# Geramos o ARM equivalente a partir do proprio Bicep com 'bicep build'.
+
+# 1) Gerar o ARM (cria bicep/main.json):
+bicep build bicep/main.bicep
+
+# 2) Contar as linhas dos tres artefatos:
+wc -l bicep/main.json
+wc -l terraform/main.tf terraform/variables.tf terraform/outputs.tf
+wc -l bicep/main.bicep
+
+# 3) Jogar os numeros reais na tabela do RESPOSTAS-N3.txt (Pergunta 1).
+
+==========================================================================
+ CHECKLIST DE CRITERIOS (3.1)
+==========================================================================
+[ ] terraform plan + apply rodam sem erro
+[ ] o plan mostra "0 to destroy" (a VM NAO e recriada)
+[ ] SSH restrito ao meu IP (regra do NSG = <IP>/32, nao "*")
+[ ] subnet-app (10.0.2.0/24) criada na mesma VNet
+[ ] output public_ip_address aparece apos o apply
+[ ] terraform destroy remove tudo
+[ ] codigo commitado no repo privado do grupo

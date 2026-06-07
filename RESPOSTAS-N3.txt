@@ -1,0 +1,86 @@
+==========================================================================
+ RESPOSTAS E JUSTIFICATIVAS - NIVEL 3 (Exercicios 3.1 e 3.2)
+==========================================================================
+
+--------------------------------------------------------------------------
+ EXERCICIO 3.1 - TERRAFORM: ENDURECER A SEGURANCA DE REDE
+--------------------------------------------------------------------------
+
+Item 1 - Restringir o SSH ao meu IP:
+  A regra "SSH" do NSG teve o source_address_prefix alterado de "*"
+  (qualquer origem - ma pratica) para "${var.meu_ip}/32", aceitando
+  conexoes apenas do IP do operador. O IP vem da variavel meu_ip
+  (obtida com 'curl -s ifconfig.me'), sem hardcode no codigo, e com
+  validacao de formato IPv4 no variables.tf. Aplica o principio do
+  menor privilegio na camada de rede.
+
+Item 2 - Segunda subnet:
+  Adicionada a subnet "subnet-app" com prefixo 10.0.2.0/24 na mesma
+  VNet (10.0.0.0/16), reservando o espaco de enderecamento da futura
+  camada de aplicacao da Quantum Commerce. Permite isolar app e gestao
+  em sub-redes distintas (segmentacao de rede).
+
+Item 3 - Output do IP publico:
+  O outputs.tf expoe public_ip_address (alem de ssh_command e
+  app_subnet_id). Apos o apply, o IP da VM aparece no terminal.
+
+Item 4 - Por que a VM NAO e recriada (analise do diff):
+  - Alterar source_address_prefix e uma atualizacao IN-PLACE do NSG
+    (a propria regra muda, o recurso nao e destruido/recriado).
+  - Adicionar a subnet-app cria um recurso NOVO, independente.
+  - Nenhuma das duas mudancas toca a VM nem a NIC: o NSG esta associado
+    a NIC (azurerm_network_interface_security_group_association), e nao
+    a subnet; e a NIC continua na subnet "default" (inalterada).
+  Resultado esperado do 'terraform plan':
+      ~ azurerm_network_security_group.nsg   (update in-place)
+          ~ source_address_prefix = "*" -> "<seu-ip>/32"
+      + azurerm_subnet.app                   (create)
+      Plan: 1 to add, 1 to change, 0 to destroy
+  O "0 to destroy" comprova que a VM permanece intacta.
+
+--------------------------------------------------------------------------
+ EXERCICIO 3.2 - BICEP EQUIVALENTE
+--------------------------------------------------------------------------
+
+O main.bicep implementa os mesmos recursos do lab (VNet + 2 subnets +
+NSG + Public IP + NIC + VM Ubuntu 24.04), tambem com o SSH endurecido
+via parametro meuIp. Deploy em escopo de Resource Group.
+
+Pergunta 1 - Quantas linhas tem cada artefato?
+
+  IMPORTANTE: o template.json mencionado no enunciado NAO consta no
+  repositorio base do professor (aie-cloud). Para obter o equivalente
+  ARM e fazer a comparacao de 3 vias, geramos o template a partir do
+  Bicep com:
+
+      bicep build main.bicep      # gera main.json (ARM)
+      wc -l main.json
+
+  Contagem real (preencher com a saida do wc -l):
+    - ARM main.json (gerado via 'bicep build') ... <N> linhas
+    - Terraform (main.tf + variables.tf + outputs.tf) ... <N> linhas
+    - Bicep (main.bicep) ......................... <N> linhas
+
+  Observacao: o ARM gerado e o mais verboso dos tres (o compilador
+  expande tudo e adiciona metadados), o que reforca a leitura de que
+  JSON ARM e o formato menos enxuto. Terraform e Bicep ficam bem mais
+  curtos e legiveis.
+
+Pergunta 2 - Qual ficou mais legivel?
+  O Bicep. Sintaxe declarativa direta, com tipagem e autocomplete, e
+  bem menos cerimonia que o JSON do ARM. O Terraform (HCL) fica muito
+  proximo em legibilidade e ainda ganha em portabilidade entre nuvens.
+
+Pergunta 3 - Quando escolher Bicep sobre Terraform?
+  Quando o projeto e Azure-only e o time quer integracao nativa:
+    - nao precisa gerenciar state externo (o estado fica no proprio
+      Resource Group / deployment do Azure);
+    - 'what-if' nativo para prever mudancas;
+    - suporte de "dia zero" a recursos novos da Azure;
+    - ferramentas e suporte Microsoft.
+  Para cenarios MULTICLOUD, ou quando se quer state e modulos
+  compartilhados entre Azure/AWS/GCP, o Terraform e a melhor escolha.
+
+==========================================================================
+ FIM
+==========================================================================
